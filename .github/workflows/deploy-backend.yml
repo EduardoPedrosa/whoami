@@ -43,7 +43,7 @@ jobs:
           TS_OIDC_CLIENT_ID: ${{ vars.TS_OIDC_CLIENT_ID }}
           TS_OIDC_AUDIENCE: ${{ vars.TS_OIDC_AUDIENCE }}
         run: |
-          node --test .github/scripts/caprover-vpn-target.test.mjs
+          node --test .github/scripts/*.test.mjs
           node .github/scripts/caprover-vpn-target.mjs > "$RUNNER_TEMP/caprover-vpn-host"
 
       - name: Conectar à VPN Tailscale
@@ -85,17 +85,13 @@ jobs:
           cache-from: type=gha,scope=whoami-backend
           cache-to: type=gha,mode=max,scope=whoami-backend
       - name: Deploy the immutable image to CapRover
+        run: node .github/scripts/caprover-deploy.mjs
         env:
           SERVER: ${{ vars.CAPROVER_DEPLOY_SERVER }}
-          CAPROVER_APP_TOKEN: ${{ secrets.CAPROVER_APP_TOKEN }}
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
-        run: |
-          test -n "$CAPROVER_APP_TOKEN"
-          npx --yes caprover@2.4.4 deploy \
-            --caproverUrl "$SERVER" \
-            --caproverApp whoami-api \
-            --appToken "$CAPROVER_APP_TOKEN" \
-            --imageName "$IMAGE@$IMAGE_DIGEST"
+          APP: whoami-api
+          TOKEN: ${{ secrets.CAPROVER_APP_TOKEN }}
+          IMAGE_REF: ${{ env.IMAGE }}@${{ steps.image.outputs.digest }}
+
       - name: Check public API health
         run: |
           curl --fail --silent --show-error \
