@@ -24,11 +24,43 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       IMAGE: ghcr.io/eduardopedrosa/whoami-api
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar configuração da VPN
+        env:
+          SERVER: https://captain.eplabs.com.br
+          CAPROVER_TAILSCALE_IP: ${{ vars.CAPROVER_TAILSCALE_IP }}
+          TS_OIDC_CLIENT_ID: ${{ vars.TS_OIDC_CLIENT_ID }}
+          TS_OIDC_AUDIENCE: ${{ vars.TS_OIDC_AUDIENCE }}
+        run: |
+          node --test .github/scripts/caprover-vpn-target.test.mjs
+          node .github/scripts/caprover-vpn-target.mjs > "$RUNNER_TEMP/caprover-vpn-host"
+
+      - name: Conectar à VPN Tailscale
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ vars.TS_OIDC_CLIENT_ID }}
+          audience: ${{ vars.TS_OIDC_AUDIENCE }}
+          tags: tag:ump-pass-deploy
+          ping: ${{ vars.CAPROVER_TAILSCALE_IP }}
+
+      - name: Direcionar CapRover pela VPN e verificar acesso
+        env:
+          SERVER: https://captain.eplabs.com.br
+        run: |
+          cat "$RUNNER_TEMP/caprover-vpn-host" | sudo tee -a /etc/hosts > /dev/null
+          curl --noproxy '*' --fail --silent --show-error --connect-timeout 10 --max-time 30 "$SERVER/" --output /dev/null
+
       - name: Log in to GHCR with the repository token
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
         with:
