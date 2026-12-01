@@ -38,7 +38,7 @@ jobs:
 
       - name: Validar configuração da VPN
         env:
-          SERVER: https://captain.eplabs.com.br
+          SERVER: ${{ vars.CAPROVER_DEPLOY_SERVER }}
           CAPROVER_TAILSCALE_IP: ${{ vars.CAPROVER_TAILSCALE_IP }}
           TS_OIDC_CLIENT_ID: ${{ vars.TS_OIDC_CLIENT_ID }}
           TS_OIDC_AUDIENCE: ${{ vars.TS_OIDC_AUDIENCE }}
@@ -56,7 +56,7 @@ jobs:
 
       - name: Direcionar CapRover pela VPN e verificar acesso
         env:
-          SERVER: https://captain.eplabs.com.br
+          SERVER: ${{ vars.CAPROVER_DEPLOY_SERVER }}
         run: |
           cat "$RUNNER_TEMP/caprover-vpn-host" | sudo tee -a /etc/hosts > /dev/null
           curl --noproxy '*' --fail --silent --show-error --connect-timeout 10 --max-time 30 "$SERVER/" --output /dev/null
@@ -86,12 +86,13 @@ jobs:
           cache-to: type=gha,mode=max,scope=whoami-backend
       - name: Deploy the immutable image to CapRover
         env:
+          SERVER: ${{ vars.CAPROVER_DEPLOY_SERVER }}
           CAPROVER_APP_TOKEN: ${{ secrets.CAPROVER_APP_TOKEN }}
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
         run: |
           test -n "$CAPROVER_APP_TOKEN"
           npx --yes caprover@2.4.4 deploy \
-            --caproverUrl https://captain.eplabs.com.br \
+            --caproverUrl "$SERVER" \
             --caproverApp whoami-api \
             --appToken "$CAPROVER_APP_TOKEN" \
             --imageName "$IMAGE@$IMAGE_DIGEST"
