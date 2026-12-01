@@ -48,3 +48,18 @@ test('validates configuration before contacting the server', async () => {
     const h = harness([]); await assert.rejects(deploy({ ...config, ...change }, h.deps)); assert.equal(h.requests.length, 0);
   }
 });
+
+test('retries only explicit rate-limit rejections, respects Retry-After and has bounded attempts', async () => {
+  let calls = 0; const waits = [];
+  const fetchImpl = async () => ++calls === 1
+    ? { ok: false, status: 429, headers: new Headers({ 'retry-after': '10' }) }
+    : { ok: true, status: 200, json: async () => ok() };
+  await deploy(config, { fetchImpl, pause: async ms => waits.push(ms), random: () => 0, onProgress: () => {} });
+  assert.equal(calls, 2); assert.deepEqual(waits, [10_000]);
+  calls = 0;
+  await assert.rejects(deploy(config, { fetchImpl: async () => { calls++; return { ok: false, status: 429 }; }, pause: async () => {}, onProgress: () => {} }), /HTTP 429/);
+  assert.equal(calls, 5);
+  calls = 0;
+  await assert.rejects(deploy(config, { fetchImpl: async () => { calls++; return { ok: false, status: 403 }; } }), /HTTP 403/);
+  assert.equal(calls, 1);
+});

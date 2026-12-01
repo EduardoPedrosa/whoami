@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 
 export async function deploy({ server, app, token, image, tarFile, revision }, {
   fetchImpl = fetch, onProgress = console.log,
+  pause = ms => new Promise(resolve => setTimeout(resolve, ms)), random = Math.random,
 } = {}) {
   const url = new URL(server);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('Endpoint HTTPS inválido.');
@@ -12,8 +13,18 @@ export async function deploy({ server, app, token, image, tarFile, revision }, {
   const endpoint = new URL(`/api/v2/user/apps/appData/${encodeURIComponent(app)}`, url);
   async function request(target, options) {
     let response;
-    try { response = await fetchImpl(target, { ...options, redirect: 'error', signal: AbortSignal.timeout(600_000) }); }
-    catch { throw new Error('Falha de conexão com o CapRover.'); }
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try { response = await fetchImpl(target, { ...options, redirect: 'error', signal: AbortSignal.timeout(600_000) }); }
+      catch { throw new Error('Falha de conexão com o CapRover.'); }
+      if (response.status !== 429 || attempt === 4) break;
+      const retryAfter = response.headers?.get('retry-after');
+      const seconds = Number(retryAfter);
+      const requestedDelay = retryAfter ? (Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now()) : 0;
+      const delay = Math.min(120_000, Math.max(5_000 * 2 ** attempt, Number.isFinite(requestedDelay) ? requestedDelay : 0)) + Math.floor(random() * 1_000);
+      await response.body?.cancel();
+      onProgress('Limite temporário do CapRover; aguardando antes de tentar novamente.');
+      await pause(delay);
+    }
     if (!response.ok) throw new Error(`CapRover recusou a requisição: HTTP ${response.status}.`);
     let result;
     try { result = await response.json(); } catch { throw new Error('Resposta inválida do CapRover.'); }
